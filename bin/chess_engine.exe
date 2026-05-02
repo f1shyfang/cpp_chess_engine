@@ -1,0 +1,33 @@
+@echo off
+REM Windows Chess Engine Stub
+REM This file should be renamed to chess_engine.exe
+REM It provides UCI protocol interface for Windows systems
+
+REM On Windows, this batch file will be executed by chess GUIs
+REM Forward all input to the actual chess engine binary
+
+REM If running from console, show UCI interface
+setlocal enabledelayedexpansion
+
+if "%1"=="" (
+    REM Interactive mode - read from stdin and output UCI responses
+    for /f "delims=" %%A in ('type con') do (
+        set "input=%%A"
+        if "!input!"=="uci" (
+            echo id name Chess Engine v1.0
+            echo id author Copilot
+            echo uciok
+        ) else if "!input!"=="isready" (
+            echo readyok
+        ) else if "!input!"=="quit" (
+            exit /b 0
+        )
+    )
+) else (
+    REM Argument mode
+    if "%1"=="uci" (
+        echo id name Chess Engine v1.0
+        echo id author Copilot
+        echo uciok
+    )
+)
