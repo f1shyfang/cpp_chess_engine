@@ -3,8 +3,19 @@ project(chess_solver)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
-set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -flto")
-set(CMAKE_CXX_FLAGS_DEBUG "-g -O0")
+
+# Platform-specific optimization flags
+if(MSVC)
+    # Windows / Visual Studio
+    set(CMAKE_CXX_FLAGS_RELEASE "/O2 /Oi /GL")
+    set(CMAKE_EXE_LINKER_FLAGS_RELEASE "/LTCG")
+    set(CMAKE_CXX_FLAGS_DEBUG "/Zi /Od")
+    add_compile_definitions(_USE_MATH_DEFINES)
+else()
+    # GCC / Clang (Linux, Mac, MinGW)
+    set(CMAKE_CXX_FLAGS_RELEASE "-O3 -march=native -flto")
+    set(CMAKE_CXX_FLAGS_DEBUG "-g -O0")
+endif()
 
 if(NOT CMAKE_BUILD_TYPE)
     set(CMAKE_BUILD_TYPE Release)
