@@ -1,5 +1,10 @@
 #include "bitboard.h"
 
+uint64_t Bitboards::zb_piece[12][64];
+uint64_t Bitboards::zb_castle[4];
+uint64_t Bitboards::zb_ep_file[8];
+uint64_t Bitboards::zb_black_to_move;
+
 std::array<Bitboard, 64> Bitboards::pawn_attacks_table[2];
 std::array<Bitboard, 64> Bitboards::knight_attacks_table;
 std::array<Bitboard, 64> Bitboards::king_attacks_table;
@@ -133,6 +138,29 @@ static Bitboard generate_straight_attacks(Square s, Bitboard occupied) {
     return attacks;
 }
 
+static uint64_t splitmix64(uint64_t& x) {
+    uint64_t z = (x += UINT64_C(0x9E3779B97F4A7C15));
+    z = (z ^ (z >> 30)) * UINT64_C(0xBF58476D1CE4E5B9);
+    z = (z ^ (z >> 27)) * UINT64_C(0x94D049BB133111EB);
+    return z ^ (z >> 31);
+}
+
+static void init_engine_zobrist() {
+    uint64_t seed = UINT64_C(0xC0FFEE1234567890);
+    for (int i = 0; i < 12; i++) {
+        for (int sq = 0; sq < 64; sq++) {
+            Bitboards::zb_piece[i][sq] = splitmix64(seed);
+        }
+    }
+    for (int i = 0; i < 4; i++) {
+        Bitboards::zb_castle[i] = splitmix64(seed);
+    }
+    for (int i = 0; i < 8; i++) {
+        Bitboards::zb_ep_file[i] = splitmix64(seed);
+    }
+    Bitboards::zb_black_to_move = splitmix64(seed);
+}
+
 void Bitboards::init() {
     // Initialize knight attacks
     for (int s = 0; s < 64; s++) {
@@ -149,6 +177,8 @@ void Bitboards::init() {
         pawn_attacks_table[WHITE][s] = generate_pawn_attacks(static_cast<Square>(s), WHITE);
         pawn_attacks_table[BLACK][s] = generate_pawn_attacks(static_cast<Square>(s), BLACK);
     }
+
+    init_engine_zobrist();
 }
 
 Bitboard Bitboards::pawn_attacks(Square s, Color c) {

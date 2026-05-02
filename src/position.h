@@ -36,11 +36,29 @@ public:
     inline Color side_to_move() const { return stm; }
     inline int halfmove_clock() const { return hm_clock; }
     inline int fullmove_number() const { return fm_number; }
+    inline Square en_passant() const { return en_passant_square; }
+    inline uint8_t castling_bits() const { return castling_rights; }
+
+    uint64_t zobrist_key() const { return zkey_; }
+    void null_move();
+    void unnul_move();
     
     // Piece at square
     int piece_on(Square s) const;
     
 private:
+    uint64_t zkey_ = 0;
+
+    struct NullSnap {
+        Color stm;
+        Square ep;
+        uint8_t cr;
+        int hm_clock;
+        int fm_number;
+    };
+    std::vector<NullSnap> null_stack_;
+
+    void rebuild_zobrist();
     // Bitboards for each piece type
     Bitboard piece_bb[6];
     // Bitboards for each color

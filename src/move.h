@@ -6,6 +6,11 @@ struct Move {
     uint16_t data;
     
     Move() : data(0) {}
+    static Move from_packed(uint16_t packed) {
+        Move m;
+        m.data = packed;
+        return m;
+    }
     Move(Square from, Square to, PieceType piece = PAWN, PieceType promotion = NO_PIECE, bool capture = false, bool en_passant = false, bool castle = false) {
         data = 0;
         data |= from;  // bits 0-5

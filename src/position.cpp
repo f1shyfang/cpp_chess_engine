@@ -2,7 +2,7 @@
 #include <sstream>
 #include <cctype>
 
-Position::Position() : stm(WHITE), hm_clock(0), fm_number(1), en_passant_square(NO_SQUARE), castling_rights(0x0F) {
+Position::Position() : stm(WHITE), hm_clock(0), fm_number(1), en_passant_square(NO_SQUARE), castling_rights(0x0F), zkey_(0) {
     for (int i = 0; i < 6; i++) piece_bb[i] = 0;
     for (int i = 0; i < 2; i++) color_bb[i] = 0;
 }
@@ -84,6 +84,87 @@ void Position::set_fen(const std::string& fen) {
     } else {
         en_passant_square = NO_SQUARE;
     }
+    
+    hm_clock = 0;
+    fm_number = 1;
+    std::string hm_str, fm_str;
+    if (ss >> hm_str) {
+        hm_clock = std::stoi(hm_str);
+    }
+    if (ss >> fm_str) {
+        fm_number = std::stoi(fm_str);
+    }
+
+    null_stack_.clear();
+    rebuild_zobrist();
+}
+
+void Position::rebuild_zobrist() {
+    uint64_t k = 0;
+    for (int sq = 0; sq < 64; ++sq) {
+        const Square s = static_cast<Square>(sq);
+        const Bitboard bb = Bitboards::square_bb(s);
+        const int pt = piece_on(s);
+        if (pt == NO_PIECE) {
+            continue;
+        }
+        Color c = NO_COLOR;
+        if (color_bb[WHITE] & bb) {
+            c = WHITE;
+        } else if (color_bb[BLACK] & bb) {
+            c = BLACK;
+        } else {
+            continue;
+        }
+        const int idx = c * 6 + pt;
+        k ^= Bitboards::zb_piece[idx][s];
+    }
+    if (castling_rights & 1) {
+        k ^= Bitboards::zb_castle[0];
+    }
+    if (castling_rights & 2) {
+        k ^= Bitboards::zb_castle[1];
+    }
+    if (castling_rights & 4) {
+        k ^= Bitboards::zb_castle[2];
+    }
+    if (castling_rights & 8) {
+        k ^= Bitboards::zb_castle[3];
+    }
+    if (en_passant_square != NO_SQUARE) {
+        k ^= Bitboards::zb_ep_file[Bitboards::file(en_passant_square)];
+    }
+    if (stm == BLACK) {
+        k ^= Bitboards::zb_black_to_move;
+    }
+    zkey_ = k;
+}
+
+void Position::null_move() {
+    NullSnap snap;
+    snap.stm = stm;
+    snap.ep = en_passant_square;
+    snap.cr = castling_rights;
+    snap.hm_clock = hm_clock;
+    snap.fm_number = fm_number;
+    null_stack_.push_back(snap);
+    en_passant_square = NO_SQUARE;
+    stm = static_cast<Color>(1 - stm);
+    rebuild_zobrist();
+}
+
+void Position::unnul_move() {
+    if (null_stack_.empty()) {
+        return;
+    }
+    const NullSnap snap = null_stack_.back();
+    null_stack_.pop_back();
+    stm = snap.stm;
+    en_passant_square = snap.ep;
+    castling_rights = snap.cr;
+    hm_clock = snap.hm_clock;
+    fm_number = snap.fm_number;
+    rebuild_zobrist();
 }
 
 void Position::generate_pseudo_legal_moves(std::vector<Move>& moves) const {
@@ -253,6 +334,7 @@ void Position::make_move(const Move& move) {
     hm_clock = move.is_capture() || move.piece() == PAWN ? 0 : hm_clock + 1;
     stm = static_cast<Color>(1 - stm);
     if (stm == WHITE) fm_number++;
+    rebuild_zobrist();
 }
 
 void Position::unmake_move(const Move& move) {
@@ -269,6 +351,7 @@ void Position::unmake_move(const Move& move) {
     
     stm = static_cast<Color>(1 - stm);
     if (stm == WHITE) fm_number--;
+    rebuild_zobrist();
 }
 
 bool Position::is_in_check(Color c) const {

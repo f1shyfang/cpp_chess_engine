@@ -123,6 +123,37 @@ cmake --build .
 
 # Result
 ./chess_engine
+
+### Cross-compile on Linux (target: Windows x86_64)
+
+Prerequisites:
+
+- Install MinGW-w64 on your Linux host. On Debian/Ubuntu:
+
+```bash
+sudo apt update
+sudo apt install mingw-w64 cmake build-essential
+```
+
+- Verify cross compilers are available:
+
+```bash
+which x86_64-w64-mingw32-g++
+which x86_64-w64-mingw32-gcc
+```
+
+Quick build (from project root):
+
+```bash
+# Make script executable once:
+chmod +x scripts/cross_build_windows.sh
+
+# Run cross-build (creates build-win/)
+./scripts/cross_build_windows.sh
+```
+
+The produced Windows executables will be in `build-win/` (copy the .exe into `release/` for packaging).
+
 ```
 
 ## Optimization Flags by Platform

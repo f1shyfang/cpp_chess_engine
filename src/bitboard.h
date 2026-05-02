@@ -69,6 +69,12 @@ public:
     static Bitboard pawn_push_targets(Bitboard pawns, Color c, Bitboard empty);
     static Bitboard pawn_double_push_targets(Bitboard pawns, Color c, Bitboard empty);
 
+    // Engine Zobrist (transposition table), initialized in init()
+    static uint64_t zb_piece[12][64];
+    static uint64_t zb_castle[4];
+    static uint64_t zb_ep_file[8];
+    static uint64_t zb_black_to_move;
+
 private:
     static std::array<Bitboard, 64> pawn_attacks_table[2];
     static std::array<Bitboard, 64> knight_attacks_table;
