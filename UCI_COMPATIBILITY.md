@@ -10,6 +10,65 @@ This chess engine implements the **UCI (Universal Chess Interface)** protocol, m
 - **Lichess engines**
 - **Chess.com engines**
 
+## Rules Correctness (Verified)
+
+The move generator is verified against the standard **perft** suite (exact node
+counts published on the Chess Programming Wiki). All positions match to the
+tested depths, including:
+
+| Position | Depth | Nodes | Result |
+|----------|-------|-------|--------|
+| Startpos | 6 | 119,060,324 | ✅ exact |
+| Kiwipete | 5 | 193,690,690 | ✅ exact |
+| Position 3 | 5 | 674,624 | ✅ exact |
+| Position 4 | 4 | 422,333 | ✅ exact |
+| Position 5 | 4 | 2,103,487 | ✅ exact |
+| Position 6 | 4 | 3,894,594 | ✅ exact |
+
+This covers **castling** (rights tracking + king/rook movement), **en passant**
+(including discovered-check legality), and **all four under-promotions** — all
+of which were previously unimplemented. Run `./build/perft_test` to reproduce.
+
+Incremental Zobrist hashing is cross-checked against a full rebuild over
+7M+ nodes with zero mismatches.
+
+**Chess960 (Fischer Random)** is fully supported via the `UCI_Chess960`
+option: castling rights are tracked per actual rook square (X-FEN / Shredder
+notation parsed and emitted), castling is generated and executed for arbitrary
+king/rook files (king-takes-rook input accepted alongside king-to-destination),
+and the Chess960 code path reproduces the standard perft node counts exactly on
+the standard setup.
+
+## Engine Features
+
+- **Board:** bitboard representation with **magic-bitboard** sliding-piece
+  attacks (generated at startup) and incremental Zobrist hashing.
+- **Search:** iterative deepening, principal-variation search (PVS),
+  **lockless** transposition table (fixed-size array, depth-preferred +
+  generational replacement, Hyatt XOR validation for safe parallel reads),
+  null-move pruning (static-eval gated, dynamic R), **reverse futility
+  pruning**, **razoring**, **ProbCut**, **singular extensions**, **late-move
+  pruning** (move-count based), **SEE-based pruning** of losing captures,
+  **log-based late-move reductions** modulated by the improving heuristic and
+  history, internal iterative deepening (IID), futility pruning, mate-distance
+  pruning, check extensions, aspiration windows, quiescence (with queen
+  promotions) using a fast **bitboard SEE**, and multi-threaded
+  (Lazy-SMP-style) root parallelism. Forward pruning is disabled at PV nodes to
+  preserve tactical accuracy.
+- **Move ordering:** TT move, SEE/MVV-LVA captures with **capture history**,
+  promotions, killers, **counter-moves**, and butterfly history.
+- **Evaluation:** tapered middlegame/endgame interpolation, piece-square tables
+  (king centralizes in the endgame), material, mobility, bishop pair, passed /
+  doubled / isolated pawns, **king safety** (king-zone attack units + pawn
+  shelter), **rook on open/semi-open files**, **knight outposts**, tempo.
+  Verified perfectly color-symmetric.
+- **Time management:** dynamic budget with move overhead and a hard in-search
+  deadline; an interrupted iteration is discarded in favour of the last
+  completed one (stable best move under time pressure).
+- **Draws:** threefold repetition, fifty-move rule, insufficient material.
+- **Book:** Polyglot opening book support (`OwnBook`, `Book File`).
+- **Pondering & MultiPV** with full principal-variation output.
+
 ## UCI Protocol Support
 
 ### Implemented Commands
@@ -20,29 +79,34 @@ This chess engine implements the **UCI (Universal Chess Interface)** protocol, m
 | `debug on/off` | ✅ Full | Toggle debug output |
 | `isready` | ✅ Full | Synchronization command |
 | `setoption` | ✅ Full | Configure engine parameters |
-| `ucinewgame` | ✅ Partial | Clear game state |
-| `position` | ✅ Full | FEN and move sequences |
+| `ucinewgame` | ✅ Full | Clear game state, TT and heuristics |
+| `position` | ✅ Full | FEN/startpos and move sequences (incl. under-promotions e.g. `e7e8n`) |
 | `go` | ✅ Full | Initiate search with various parameters |
 | `stop` | ✅ Full | Stop current search |
-| `ponderhit` | ✅ Partial | Ponder mode (basic support) |
+| `ponderhit` | ✅ Full | Ponder mode |
 | `quit` | ✅ Full | Graceful shutdown |
+| `d` | ✅ Extra | Print board, FEN and key (debugging aid) |
 
 ### Search Parameters
 
 ```
 go depth <d>              # Fixed depth search
-go movetime <t>           # Time in milliseconds
+go movetime <t>           # Time in milliseconds (hard deadline, enforced mid-search)
 go wtime <w> btime <b>    # White/Black time (milliseconds)
 go winc <wi> binc <bi>    # White/Black increment
+go movestogo <n>          # Moves to the next time control
 go nodes <n>              # Nodes limit
+go mate <n>               # Search for a mate in n
+go searchmoves <m...>     # Restrict search to these moves
+go ponder                 # Ponder
 go infinite               # Search until stopped
 ```
 
 ### Response Format
 
 ```
-info depth <d> seldepth <sd> time <t> nodes <n> nps <nps> score cp <cp> pv <moves>
-bestmove <move> ponder <move>
+info depth <d> seldepth <sd> multipv <i> score cp <cp>|mate <n> nodes <n> nps <nps> time <t> hashfull <h> pv <full pv line>
+bestmove <move> [ponder <move>]
 ```
 
 ## Platform-Specific Installation

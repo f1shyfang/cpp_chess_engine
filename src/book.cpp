@@ -54,7 +54,17 @@ bool polyglot_raw_to_move(const Position& pos, uint16_t raw, Move& out) {
         out = matches[0];
         return true;
     }
-    (void)prom_part;
+    // Multiple moves share from/to only for promotions; pick the one matching
+    // the Polyglot promotion code (1=N, 2=B, 3=R, 4=Q).
+    if (prom_part >= 1 && prom_part <= 4) {
+        const PieceType want = static_cast<PieceType>(prom_part);  // KNIGHT..QUEEN
+        for (const Move& m : matches) {
+            if (m.promotion() == want) {
+                out = m;
+                return true;
+            }
+        }
+    }
     out = matches[0];
     return true;
 }

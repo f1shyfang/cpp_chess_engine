@@ -42,16 +42,22 @@ Square parse_square(const std::string& s) {
 }
 
 std::string move_to_uci(const Move& m, const Position& pos) {
+    (void)pos;
     Square from = m.from();
     Square to = m.to();
-    int pt = pos.piece_on(from);
     std::string u;
     u += static_cast<char>('a' + Bitboards::file(from));
     u += static_cast<char>('1' + Bitboards::rank(from));
     u += static_cast<char>('a' + Bitboards::file(to));
     u += static_cast<char>('1' + Bitboards::rank(to));
-    if (pt == PAWN && (Bitboards::rank(to) == 7 || Bitboards::rank(to) == 0)) {
-        u += 'q';
+    if (m.is_promotion()) {
+        switch (m.promotion()) {
+            case KNIGHT: u += 'n'; break;
+            case BISHOP: u += 'b'; break;
+            case ROOK: u += 'r'; break;
+            case QUEEN: u += 'q'; break;
+            default: break;
+        }
     }
     return u;
 }
@@ -65,15 +71,55 @@ bool parse_uci_to_move(const Position& pos, const std::string& uci, Move* out) {
     if (from == NO_SQUARE || to == NO_SQUARE) {
         return false;
     }
+    // Optional promotion suffix (5th character): n, b, r, q.
+    PieceType want_promo = NO_PIECE;
+    if (uci.size() >= 5) {
+        switch (uci[4]) {
+            case 'n': want_promo = KNIGHT; break;
+            case 'b': want_promo = BISHOP; break;
+            case 'r': want_promo = ROOK; break;
+            case 'q': want_promo = QUEEN; break;
+            default: break;
+        }
+    }
+
     std::vector<Move> legals;
     pos.generate_legal_moves(legals);
+    const Move* fallback = nullptr;
     for (const Move& m : legals) {
-        if (m.from() == from && m.to() == to) {
-            if (out) {
-                *out = m;
-            }
-            return true;
+        if (m.from() != from) {
+            continue;
         }
+        if (m.to() != to) {
+            // Castling can be entered as either king-to-destination (e1g1) or
+            // king-captures-rook (e1h1); accept whichever the GUI sends.
+            if (!m.is_castle()) {
+                continue;
+            }
+            const int back = Bitboards::rank(m.from());
+            const bool kingside = Bitboards::file(m.to()) > Bitboards::file(m.from());
+            const Square king_dest = Bitboards::make_square(kingside ? 6 : 2, back);
+            if (to != king_dest) {
+                continue;
+            }
+        }
+        if (m.is_promotion()) {
+            if (m.promotion() == want_promo) {
+                if (out) *out = m;
+                return true;
+            }
+            // Remember a promotion as fallback if no suffix was supplied.
+            if (want_promo == NO_PIECE && (!fallback || m.promotion() == QUEEN)) {
+                fallback = &m;
+            }
+            continue;
+        }
+        if (out) *out = m;
+        return true;
+    }
+    if (fallback) {
+        if (out) *out = *fallback;
+        return true;
     }
     return false;
 }
@@ -158,18 +204,30 @@ std::string format_score(int score) {
     return "score cp " + std::to_string(cp);
 }
 
-int allocate_time_ms(int wtime, int btime, int winc, int binc, int movestogo, Color stm) {
+int allocate_time_ms(int wtime, int btime, int winc, int binc, int movestogo, Color stm,
+                     int overhead) {
     const int time = stm == WHITE ? wtime : btime;
     const int inc = stm == WHITE ? winc : binc;
-    const int mtg = movestogo > 0 ? movestogo : 40;
-    int64_t base = static_cast<int64_t>(time) / std::max(1, mtg) + inc;
-    if (base < 1) {
-        base = 1;
+    if (time <= 0) {
+        return 0;
     }
-    if (base > INT_MAX) {
-        base = INT_MAX;
+    // Estimate moves remaining; use the supplied movestogo or a sudden-death
+    // heuristic.
+    const int mtg = movestogo > 0 ? movestogo : 30;
+    int64_t budget = static_cast<int64_t>(time) / mtg + static_cast<int64_t>(inc) * 3 / 4;
+    // Never commit more than ~80% of the remaining clock to one move.
+    const int64_t cap = static_cast<int64_t>(time) * 4 / 5;
+    if (budget > cap) {
+        budget = cap;
     }
-    return static_cast<int>(base);
+    budget -= overhead;
+    if (budget < 1) {
+        budget = 1;
+    }
+    if (budget > INT_MAX) {
+        budget = INT_MAX;
+    }
+    return static_cast<int>(budget);
 }
 
 }  // namespace
@@ -225,6 +283,9 @@ void UCI::run() {
             handle_stop();
         } else if (cmd == "ponderhit") {
             handle_ponderhit();
+        } else if (cmd == "d") {
+            join_worker_if_needed();
+            handle_print_board();
         } else if (cmd == "quit") {
             join_worker_if_needed();
             break;
@@ -233,13 +294,15 @@ void UCI::run() {
 }
 
 void UCI::handle_uci() {
-    send_line("id name Chess Solver");
-    send_line("id author Chess Solver");
+    send_line("id name Chess Solver 2.0");
+    send_line("id author Chess Solver Project");
     send_line("option name Hash type spin default 16 min 1 max 33554432");
     send_line("option name Threads type spin default 1 min 1 max 512");
     send_line("option name MultiPV type spin default 1 min 1 max 500");
     send_line("option name Ponder type check default true");
     send_line("option name UCI_AnalyseMode type check default false");
+    send_line("option name UCI_Chess960 type check default false");
+    send_line("option name Move Overhead type spin default 30 min 0 max 5000");
     send_line("option name Clear Hash type button");
     send_line("option name OwnBook type check default true");
     send_line("option name Book File type string default");
@@ -294,6 +357,14 @@ void UCI::handle_setoption(const std::string& line) {
             ponder_option = (value == "true");
         } else if (name == "UCI_AnalyseMode") {
             analyse_mode = (value == "true");
+        } else if (name == "UCI_Chess960") {
+            chess960 = (value == "true");
+            pos.set_chess960(chess960);
+        } else if (name == "Move Overhead") {
+            int mo = std::stoi(value);
+            if (mo < 0) mo = 0;
+            if (mo > 5000) mo = 5000;
+            move_overhead = mo;
         } else if (name == "Clear Hash") {
             engine.clear_tt();
         } else if (name == "OwnBook") {
@@ -327,6 +398,30 @@ void UCI::handle_ucinewgame() {
 
 void UCI::handle_position(const std::string& line) {
     parse_position_line(line, pos);
+}
+
+void UCI::handle_print_board() {
+    static const char* syms = "PNBRQK";
+    std::ostringstream out;
+    out << "\n +---+---+---+---+---+---+---+---+\n";
+    for (int rank = 7; rank >= 0; --rank) {
+        for (int file = 0; file < 8; ++file) {
+            const Square s = Bitboards::make_square(file, rank);
+            const int pt = pos.piece_on(s);
+            char c = ' ';
+            if (pt != NO_PIECE) {
+                c = syms[pt];
+                if (pos.color_on(s) == BLACK) c = static_cast<char>(std::tolower(c));
+            }
+            out << " | " << c;
+        }
+        out << " | " << (rank + 1) << "\n +---+---+---+---+---+---+---+---+\n";
+    }
+    out << "   a   b   c   d   e   f   g   h\n\n";
+    out << "Fen: " << pos.get_fen() << "\n";
+    out << "Key: " << std::hex << pos.zobrist_key() << std::dec << "\n";
+    out << "Checkers: " << (pos.is_check() ? "yes" : "no");
+    send_line(out.str());
 }
 
 void UCI::handle_stop() {
@@ -415,7 +510,8 @@ void UCI::handle_go(const std::string& line) {
 
     if (!gp.infinite && gp.movetime_ms == 0 && gp.depth_cap == 0 && gp.nodes_limit == 0 &&
         gp.mate_limit == 0 && (gp.wtime > 0 || gp.btime > 0)) {
-        gp.movetime_ms = allocate_time_ms(gp.wtime, gp.btime, gp.winc, gp.binc, gp.movestogo, pos.side_to_move());
+        gp.movetime_ms = allocate_time_ms(gp.wtime, gp.btime, gp.winc, gp.binc, gp.movestogo,
+                                          pos.side_to_move(), move_overhead);
     }
 
     if (!gp.infinite && gp.movetime_ms == 0 && gp.depth_cap == 0 && gp.nodes_limit == 0 && gp.mate_limit == 0 &&
@@ -435,9 +531,14 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
     struct LimGuard {
         Search& eng;
         LimGuard(Search& e, std::atomic<bool>* s, int64_t nodes) : eng(e) { eng.set_uci_limits(s, nodes); }
-        ~LimGuard() { eng.clear_uci_limits(); }
+        ~LimGuard() { eng.clear_uci_limits(); eng.clear_deadline(); }
     } lim(engine, &stop_requested, node_cap);
     (void)lim;
+
+    // Hard wall-clock deadline for time-limited searches (not infinite/ponder).
+    if (gp.movetime_ms > 0 && !gp.infinite && !gp.ponder) {
+        engine.set_deadline_ms(gp.movetime_ms);
+    }
 
     std::vector<Move> roots;
     work.generate_legal_moves(roots);
@@ -530,6 +631,15 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
             (pr.second <= ra || pr.second >= rb)) {
             pr = engine.root_search(work, target, restrict_ptr, nullptr, mpv, -INF, INF, root_hint);
         }
+
+        // If this iteration was cut off (deadline or stop) mid-way, its result
+        // is partial and unreliable — keep the last completed iteration's move.
+        const bool interrupted = stop_requested.load(std::memory_order_relaxed) ||
+                                 ponder_hit_requested.load(std::memory_order_relaxed);
+        if (interrupted && target > 1) {
+            break;
+        }
+
         prev_score = pr.second;
         prev_iter_best = pr.first;
         Move mv = pr.first;
@@ -542,20 +652,33 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
         const int hf = engine.hashfull_permille();
         const int sd = std::max(target, engine.seldepth_peak());
 
+        auto pv_string = [&](const Move& first) {
+            std::string s = move_to_uci(first, work);
+            Position after = work;
+            after.make_move(first);
+            const std::vector<Move> rest = engine.extract_pv(after, 31);
+            for (const Move& m : rest) {
+                s += ' ';
+                s += move_to_uci(m, after);
+                after.make_move(m);
+            }
+            return s;
+        };
+
         if (mpv > 1 && !multi.empty()) {
             int pv_index = 1;
             for (const auto& entry : multi) {
                 std::ostringstream info;
                 info << "info depth " << target << " seldepth " << sd << " multipv " << pv_index++
                      << " " << format_score(entry.second) << " nodes " << nodes << " nps " << nps << " time "
-                     << elapsed_ms << " hashfull " << hf << " pv " << move_to_uci(entry.first, work);
+                     << elapsed_ms << " hashfull " << hf << " pv " << pv_string(entry.first);
                 send_line(info.str());
             }
         } else {
             std::ostringstream info;
             info << "info depth " << target << " seldepth " << sd << " multipv 1 " << format_score(pr.second)
                  << " nodes " << nodes << " nps " << nps << " time " << elapsed_ms << " hashfull " << hf << " pv "
-                 << move_to_uci(best, work);
+                 << pv_string(best);
             send_line(info.str());
         }
 

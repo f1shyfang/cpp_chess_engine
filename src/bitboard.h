@@ -79,10 +79,7 @@ private:
     static std::array<Bitboard, 64> pawn_attacks_table[2];
     static std::array<Bitboard, 64> knight_attacks_table;
     static std::array<Bitboard, 64> king_attacks_table;
-    
-    // For sliding pieces, we'll use simplified lookup (not full fancy magic yet)
-    static std::array<Bitboard, 64> bishop_attacks_table[512];
-    static std::array<Bitboard, 64> rook_attacks_table[4096];
+    // Sliding-piece attacks use magic bitboards; tables live in bitboard.cpp.
 };
 
 // Inline implementations

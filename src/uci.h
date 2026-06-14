@@ -36,7 +36,9 @@ private:
     bool analyse_mode = false;
     bool ponder_option = true;
     bool own_book = true;
+    bool chess960 = false;
     int multipv = 1;
+    int move_overhead = 30;
 
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> ponder_hit_requested{false};
@@ -56,6 +58,7 @@ private:
     void handle_stop();
     void handle_ponderhit();
     void handle_register(const std::string& line);
+    void handle_print_board();
 
     void run_search_worker(Position start_pos, UciGoParams params);
 };

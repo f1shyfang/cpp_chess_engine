@@ -73,3 +73,17 @@ add_executable(benchmark
 
 target_include_directories(benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
 target_link_libraries(benchmark PRIVATE Threads::Threads)
+
+# Tactics / strength regression harness
+add_executable(tactics
+    tests/tactics.cpp
+    src/bitboard.cpp
+    src/move.cpp
+    src/position.cpp
+    src/evaluation.cpp
+    src/search.cpp
+    src/engine.cpp
+)
+
+target_include_directories(tactics PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_link_libraries(tactics PRIVATE Threads::Threads)
