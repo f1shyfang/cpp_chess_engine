@@ -77,11 +77,13 @@ go depth 8
 ./build/tactics      # tactics suite (should report checks 4/4)
 ```
 
-Expected tactics output (single-threaded, ~1.04M nps on this machine):
+Expected tactics output:
 
 ```
-checks 4/4   total 6224343 nodes in 5958ms   (~1.04M nps)
+checks 4/4   total 6224343 nodes in <ms>ms   (<nps> nps)
 ```
+
+Node counts are deterministic; wall-clock time and nps vary by machine.
 
 Sample search times at depth 8: startpos ~157ms / 198k nodes; Kiwipete-like position ~900ms / 846k nodes.
 

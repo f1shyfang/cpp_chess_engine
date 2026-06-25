@@ -363,7 +363,7 @@ for engine in engines:
 ## Performance Characteristics
 
 ### Throughput
-- **Single core**: ~1.04M nodes/second (measured on a tactics suite: 6,224,343 nodes in 5958ms)
+- **Single core**: tactics suite total 6,224,343 nodes (deterministic); wall-clock ms and nps vary by machine
 - **Sample depths**: depth-6 back-rank mate ~5ms; depth-8 complex position ~900ms / 846k nodes; depth-8 startpos ~157ms / 198k nodes
 
 ### Memory Usage
@@ -398,7 +398,7 @@ strace -e write chess_engine
 $ chess_engine
 uci
 id name Chess Engine
-id author ...
+id author Chess Solver Project
 option name Hash type spin default 16 min 1 max 33554432
 option name Threads type spin default 1 min 1 max 512
 option name MultiPV type spin default 1 min 1 max 500
