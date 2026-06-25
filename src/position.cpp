@@ -149,7 +149,6 @@ void Position::set_fen(const std::string& fen) {
     }
 
     null_stack_.clear();
-    history.clear();
     rebuild_zobrist();
     rep_history.clear();
     rep_history.push_back(zkey_);
@@ -522,16 +521,13 @@ void Position::generate_legal_moves(std::vector<Move>& moves) const {
     }
 }
 
-void Position::make_move(const Move& move) {
-    State state;
-    for (int i = 0; i < 6; i++) state.piece_bb[i] = piece_bb[i];
-    for (int i = 0; i < 2; i++) state.color_bb[i] = color_bb[i];
-    state.en_passant_square = en_passant_square;
-    state.castling_rights = castling_rights;
-    state.halfmove_clock = hm_clock;
-    state.fullmove_number = fm_number;
-    state.key = zkey_;
-    history.push_back(state);
+Position::State Position::make_move(const Move& move) {
+    // Snapshot reversible fields BEFORE mutating.
+    State st;
+    st.ep_square = en_passant_square;
+    st.castling_rights = castling_rights;
+    st.halfmove_clock = hm_clock;
+    st.zkey = zkey_;
 
     const Square from = move.from();
     const Square to = move.to();
@@ -549,13 +545,14 @@ void Position::make_move(const Move& move) {
     uint64_t k = zkey_;
 
     // Identify the captured piece (type + square) before mutating the board.
-    PieceType captured = NO_PIECE;
-    Square cap_sq = to;
+    st.captured = NO_PIECE;
+    st.captured_square = to;
     if (move.is_en_passant()) {
-        cap_sq = (us == WHITE) ? static_cast<Square>(to - 8) : static_cast<Square>(to + 8);
-        captured = PAWN;
+        st.captured_square =
+            (us == WHITE) ? static_cast<Square>(to - 8) : static_cast<Square>(to + 8);
+        st.captured = PAWN;
     } else if (move.is_capture()) {
-        captured = static_cast<PieceType>(piece_on(to));
+        st.captured = static_cast<PieceType>(piece_on(to));
     }
 
     // Remove moving piece from origin.
@@ -563,9 +560,9 @@ void Position::make_move(const Move& move) {
     k ^= Bitboards::zb_piece[us6 + pt][from];
 
     // Remove captured piece.
-    if (captured != NO_PIECE) {
-        remove_piece(cap_sq);
-        k ^= Bitboards::zb_piece[them6 + captured][cap_sq];
+    if (st.captured != NO_PIECE) {
+        remove_piece(st.captured_square);
+        k ^= Bitboards::zb_piece[them6 + st.captured][st.captured_square];
     }
 
     // Place the moving piece. Castling relocates both king and rook to their
@@ -641,24 +638,61 @@ void Position::make_move(const Move& move) {
 
     zkey_ = k;
     rep_history.push_back(zkey_);
+
+    return st;
 }
 
-void Position::unmake_move(const Move& move) {
-    (void)move;
-    if (history.empty()) return;
+void Position::unmake_move(const Move& move, const State& st) {
     if (!rep_history.empty()) rep_history.pop_back();
 
-    const State state = history.back();
-    history.pop_back();
-
-    for (int i = 0; i < 6; i++) piece_bb[i] = state.piece_bb[i];
-    for (int i = 0; i < 2; i++) color_bb[i] = state.color_bb[i];
-    en_passant_square = state.en_passant_square;
-    castling_rights = state.castling_rights;
-    hm_clock = state.halfmove_clock;
-    fm_number = state.fullmove_number;
-    zkey_ = state.key;
+    // Restore side to move; `us` is the side that made the move.
     stm = static_cast<Color>(1 - stm);
+    const Color us = stm;
+    const Color them = static_cast<Color>(1 - us);
+
+    // Fullmove number was incremented when BLACK moved.
+    if (us == BLACK) fm_number--;
+
+    // Restore reversible scalars and Zobrist key.
+    en_passant_square = st.ep_square;
+    castling_rights = st.castling_rights;
+    hm_clock = st.halfmove_clock;
+    zkey_ = st.zkey;
+
+    const Square from = move.from();
+    const Square to = move.to();
+    const PieceType pt = move.piece();
+
+    if (move.is_castle()) {
+        // Determine king_dest and rook positions so we can reverse them.
+        Square rook_from, king_dest, rook_dest;
+        if (!chess960_) {
+            king_dest = to;
+            if (to == G1) { rook_from = H1; rook_dest = F1; }
+            else if (to == C1) { rook_from = A1; rook_dest = D1; }
+            else if (to == G8) { rook_from = H8; rook_dest = F8; }
+            else { rook_from = A8; rook_dest = D8; }
+        } else {
+            rook_from = to;  // king-captures-rook encoding
+            const int back = (us == WHITE) ? 0 : 7;
+            const bool kingside = Bitboards::file(rook_from) > Bitboards::file(from);
+            king_dest = Bitboards::make_square(kingside ? 6 : 2, back);
+            rook_dest = Bitboards::make_square(kingside ? 5 : 3, back);
+        }
+        remove_piece(king_dest);
+        remove_piece(rook_dest);
+        place_piece(KING, from, us);
+        place_piece(ROOK, rook_from, us);
+    } else {
+        // Remove the piece that arrived at `to` (may be a promoted piece).
+        remove_piece(to);
+        // Restore the original moving piece at `from`.
+        place_piece(pt, from, us);
+        // Restore any captured piece.
+        if (st.captured != NO_PIECE) {
+            place_piece(st.captured, st.captured_square, them);
+        }
+    }
 }
 
 bool Position::is_in_check(Color c) const {

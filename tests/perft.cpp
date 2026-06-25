@@ -13,9 +13,9 @@ static uint64_t perft(Position& pos, int depth) {
     if (depth == 1) return moves.size();
     uint64_t nodes = 0;
     for (const auto& m : moves) {
-        pos.make_move(m);
+        auto st = pos.make_move(m);
         nodes += perft(pos, depth - 1);
-        pos.unmake_move(m);
+        pos.unmake_move(m, st);
     }
     return nodes;
 }
@@ -41,9 +41,9 @@ static void perft_divide(Position& pos, int depth) {
     pos.generate_legal_moves(moves);
     uint64_t total = 0;
     for (const auto& m : moves) {
-        pos.make_move(m);
+        auto st = pos.make_move(m);
         const uint64_t n = (depth <= 1) ? 1 : perft(pos, depth - 1);
-        pos.unmake_move(m);
+        pos.unmake_move(m, st);
         std::cout << "  " << move_str(m) << ": " << n << "\n";
         total += n;
     }

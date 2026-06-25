@@ -41,9 +41,9 @@ static uint64_t perft(Position& pos, int depth) {
     if (depth == 1) return static_cast<uint64_t>(moves.size());
     uint64_t nodes = 0;
     for (const auto& m : moves) {
-        pos.make_move(m);
+        auto st = pos.make_move(m);
         nodes += perft(pos, depth - 1);
-        pos.unmake_move(m);
+        pos.unmake_move(m, st);
     }
     return nodes;
 }
@@ -58,9 +58,9 @@ static uint64_t perft_shuffled(Position& pos, int depth, std::mt19937& rng) {
     if (depth == 1) return static_cast<uint64_t>(moves.size());
     uint64_t nodes = 0;
     for (const auto& m : moves) {
-        pos.make_move(m);
+        auto st = pos.make_move(m);
         nodes += perft_shuffled(pos, depth - 1, rng);
-        pos.unmake_move(m);
+        pos.unmake_move(m, st);
     }
     return nodes;
 }
@@ -157,7 +157,7 @@ static bool run_fen_roundtrip_section() {
         const uint64_t orig_key = pos.zobrist_key();
 
         // Play random legal moves.
-        std::vector<Move> played;
+        std::vector<std::pair<Move, Position::State>> played;
         played.reserve(PLIES);
         for (int i = 0; i < PLIES; ++i) {
             std::vector<Move> moves;
@@ -165,14 +165,14 @@ static bool run_fen_roundtrip_section() {
             if (moves.empty()) break;
             std::uniform_int_distribution<int> dist(0, static_cast<int>(moves.size()) - 1);
             const Move m = moves[dist(rng)];
-            pos.make_move(m);
-            played.push_back(m);
+            auto st = pos.make_move(m);
+            played.push_back({m, st});
         }
         const int depth_reached = static_cast<int>(played.size());
 
         // Unmake in reverse.
         for (int i = depth_reached - 1; i >= 0; --i) {
-            pos.unmake_move(played[i]);
+            pos.unmake_move(played[i].first, played[i].second);
         }
 
         const std::string restored_fen = pos.get_fen();
@@ -239,10 +239,10 @@ static bool run_chess960_section() {
 
         std::cout << "  Castle move: " << move_str(castle_move) << "\n";
 
-        pos.make_move(castle_move);
+        auto st = pos.make_move(castle_move);
         const std::string after_fen = pos.get_fen();
 
-        pos.unmake_move(castle_move);
+        pos.unmake_move(castle_move, st);
         const std::string restored_fen = pos.get_fen();
         const uint64_t restored_key = pos.zobrist_key();
 

@@ -692,12 +692,12 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
             if (ply + 1 < 256) {
                 last_made_[ply + 1] = move;
             }
-            pos.make_move(move);
+            auto st = pos.make_move(move);
             int score = -quiescence(pos, -rbeta, -rbeta + 1, 0, ply + 1);
             if (score >= rbeta) {
                 score = -negamax(pos, depth - 4, -rbeta, -rbeta + 1, ply + 1, true, true);
             }
-            pos.unmake_move(move);
+            pos.unmake_move(move, st);
             if (score >= rbeta) {
                 return score;
             }
@@ -786,7 +786,7 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
         if (ply + 1 < 256) {
             last_made_[ply + 1] = move;
         }
-        pos.make_move(move);
+        auto st = pos.make_move(move);
 
         const bool child_in_check = pos.is_check();
         int next_depth = depth - 1 + extension;
@@ -826,7 +826,7 @@ int Search::negamax(Position& pos, int depth, int alpha, int beta, int ply, bool
             }
         }
 
-        pos.unmake_move(move);
+        pos.unmake_move(move, st);
 
         if (score > best_score) {
             best_score = score;
@@ -900,12 +900,12 @@ int Search::quiescence(Position& pos, int alpha, int beta, int qs_depth, int bas
             continue;
         }
 
-        pos.make_move(move);
+        auto st = pos.make_move(move);
         bool legal = !pos.is_in_check(static_cast<Color>(1 - pos.side_to_move()));
 
         if (legal) {
             int score = -quiescence(pos, -beta, -alpha, qs_depth + 1, base_ply);
-            pos.unmake_move(move);
+            pos.unmake_move(move, st);
 
             if (score >= beta) {
                 return beta;
@@ -915,7 +915,7 @@ int Search::quiescence(Position& pos, int alpha, int beta, int qs_depth, int bas
                 alpha = score;
             }
         } else {
-            pos.unmake_move(move);
+            pos.unmake_move(move, st);
         }
     }
 
@@ -1011,9 +1011,9 @@ std::pair<Move, int> Search::root_search(Position& pos, int depth, const std::ve
             if (uci_stop_ && uci_stop_->load(std::memory_order_relaxed)) {
                 break;
             }
-            pos.make_move(move);
+            auto st = pos.make_move(move);
             int score = -negamax(pos, depth - 1, -rb, -ra, 1, true, true);
-            pos.unmake_move(move);
+            pos.unmake_move(move, st);
             ranked.push_back({move, score});
         }
     }
