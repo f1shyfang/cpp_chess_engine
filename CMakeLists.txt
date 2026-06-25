@@ -33,7 +33,8 @@ endif()
 add_library(chess_core STATIC
     src/bitboard.cpp src/position.cpp src/evaluation.cpp
     src/search.cpp src/book.cpp
-    src/time_manager.cpp src/uci_options.cpp src/uci.cpp)
+    src/time_manager.cpp src/uci_options.cpp
+    src/search_engine.cpp src/uci.cpp)
 target_include_directories(chess_core PUBLIC src)
 target_link_libraries(chess_core PUBLIC Threads::Threads)
 

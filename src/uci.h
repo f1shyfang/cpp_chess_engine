@@ -1,8 +1,7 @@
 #pragma once
 
-#include "book.h"
 #include "position.h"
-#include "search.h"
+#include "search_engine.h"
 #include "time_manager.h"
 #include "uci_options.h"
 #include <atomic>
@@ -11,12 +10,12 @@
 
 class UCI {
 public:
+    UCI();
     void run();
 
 private:
     Position pos;
-    Search engine;
-    OpeningBook book;
+    SearchEngine search_engine;
     bool debug_mode = false;
     UciOptions options;
 
@@ -39,6 +38,4 @@ private:
     void handle_ponderhit();
     void handle_register(const std::string& line);
     void handle_print_board();
-
-    void run_search_worker(Position start_pos, UciGoParams params);
 };

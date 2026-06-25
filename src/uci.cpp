@@ -43,27 +43,6 @@ Square parse_square(const std::string& s) {
     return Bitboards::make_square(f, r);
 }
 
-std::string move_to_uci(const Move& m, const Position& pos) {
-    (void)pos;
-    Square from = m.from();
-    Square to = m.to();
-    std::string u;
-    u += static_cast<char>('a' + Bitboards::file(from));
-    u += static_cast<char>('1' + Bitboards::rank(from));
-    u += static_cast<char>('a' + Bitboards::file(to));
-    u += static_cast<char>('1' + Bitboards::rank(to));
-    if (m.is_promotion()) {
-        switch (m.promotion()) {
-            case KNIGHT: u += 'n'; break;
-            case BISHOP: u += 'b'; break;
-            case ROOK: u += 'r'; break;
-            case QUEEN: u += 'q'; break;
-            default: break;
-        }
-    }
-    return u;
-}
-
 bool parse_uci_to_move(const Position& pos, const std::string& uci, Move* out) {
     if (uci.size() < 4) {
         return false;
@@ -73,7 +52,6 @@ bool parse_uci_to_move(const Position& pos, const std::string& uci, Move* out) {
     if (from == NO_SQUARE || to == NO_SQUARE) {
         return false;
     }
-    // Optional promotion suffix (5th character): n, b, r, q.
     PieceType want_promo = NO_PIECE;
     if (uci.size() >= 5) {
         switch (uci[4]) {
@@ -93,8 +71,6 @@ bool parse_uci_to_move(const Position& pos, const std::string& uci, Move* out) {
             continue;
         }
         if (m.to() != to) {
-            // Castling can be entered as either king-to-destination (e1g1) or
-            // king-captures-rook (e1h1); accept whichever the GUI sends.
             if (!m.is_castle()) {
                 continue;
             }
@@ -110,7 +86,6 @@ bool parse_uci_to_move(const Position& pos, const std::string& uci, Move* out) {
                 if (out) *out = m;
                 return true;
             }
-            // Remember a promotion as fallback if no suffix was supplied.
             if (want_promo == NO_PIECE && (!fallback || m.promotion() == QUEEN)) {
                 fallback = &m;
             }
@@ -181,32 +156,11 @@ bool is_go_keyword(const std::string& s) {
     return k.count(s) != 0;
 }
 
-std::string format_score(int score) {
-    if (score >= 45000) {
-        int m = (MATE_SCORE - score + 150) / 200;
-        if (m < 1) {
-            m = 1;
-        }
-        return "score mate " + std::to_string(m);
-    }
-    if (score <= -45000) {
-        int m = (MATE_SCORE + score + 150) / 200;
-        if (m < 1) {
-            m = 1;
-        }
-        return "score mate " + std::to_string(-m);
-    }
-    int cp = score;
-    if (cp > 10000) {
-        cp = 10000;
-    }
-    if (cp < -10000) {
-        cp = -10000;
-    }
-    return "score cp " + std::to_string(cp);
-}
-
 }  // namespace
+
+UCI::UCI() {
+    search_engine.bind_options(&options);
+}
 
 void UCI::send_line(const std::string& line) {
     std::cout << line << '\n' << std::flush;
@@ -306,28 +260,28 @@ void UCI::handle_setoption(const std::string& line) {
     const OptionEffect effect = options.apply(name, value);
     switch (effect) {
         case OptionEffect::Hash:
-            engine.resize_hash_mb(options.hash);
+            search_engine.search().resize_hash_mb(options.hash);
             break;
         case OptionEffect::Threads:
-            engine.set_threads(options.threads);
+            search_engine.search().set_threads(options.threads);
             break;
         case OptionEffect::ClearHash:
-            engine.clear_tt();
+            search_engine.search().clear_tt();
             break;
         case OptionEffect::Chess960:
             pos.set_chess960(options.chess960);
             break;
         case OptionEffect::Book:
-            book.set_path(options.book_file);
+            search_engine.book().set_path(options.book_file);
             break;
         case OptionEffect::FutilityMargin:
-            engine.set_futility_margin_pct(options.futility_margin);
+            search_engine.search().set_futility_margin_pct(options.futility_margin);
             break;
         case OptionEffect::FutilityHistory:
-            engine.set_futility_history_exempt(options.futility_history);
+            search_engine.search().set_futility_history_exempt(options.futility_history);
             break;
         case OptionEffect::QsSeePruneDepth:
-            engine.set_qs_see_prune_min_depth(options.qs_see_prune_depth);
+            search_engine.search().set_qs_see_prune_min_depth(options.qs_see_prune_depth);
             break;
         case OptionEffect::UnknownOption:
             send_info_string("Unknown option: " + name);
@@ -346,9 +300,7 @@ void UCI::handle_register(const std::string& line) {
 
 void UCI::handle_ucinewgame() {
     join_worker_if_needed();
-    engine.clear_tt();
-    engine.clear_heuristics();
-    book.reload();
+    search_engine.new_game();
 }
 
 void UCI::handle_position(const std::string& line) {
@@ -475,213 +427,8 @@ void UCI::handle_go(const std::string& line) {
     }
 
     Position snap = pos;
-    worker = std::thread([this, snap, gp]() mutable { run_search_worker(std::move(snap), gp); });
-}
-
-void UCI::run_search_worker(Position work, UciGoParams gp) {
-    using clock = std::chrono::steady_clock;
-    const auto t0 = clock::now();
-
-    const int64_t node_cap = gp.nodes_limit > 0 ? gp.nodes_limit : int64_t(-1);
-    struct LimGuard {
-        Search& eng;
-        LimGuard(Search& e, std::atomic<bool>* s, int64_t nodes) : eng(e) { eng.set_uci_limits(s, nodes); }
-        ~LimGuard() { eng.clear_uci_limits(); eng.clear_deadline(); }
-    } lim(engine, &stop_requested, node_cap);
-    (void)lim;
-
-    // Hard wall-clock deadline for time-limited searches (not infinite/ponder).
-    if (gp.movetime_ms > 0 && !gp.infinite && !gp.ponder) {
-        engine.set_deadline_ms(gp.movetime_ms);
-    }
-
-    std::vector<Move> roots;
-    work.generate_legal_moves(roots);
-    if (roots.empty()) {
-        send_line("info depth 0 score cp 0 nodes 0 time 0 nps 0 hashfull 0 pv");
-        send_line("bestmove (none)");
-        return;
-    }
-
-    Move best = roots[0];
-    engine.reset_stats();
-
-    book.set_enabled(options.own_book);
-    if (options.own_book && options.multipv == 1 && gp.search_moves.empty()) {
-        Move bm;
-        if (book.probe(work, bm)) {
-            const auto elapsed_ms =
-                std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
-            std::ostringstream info;
-            info << "info depth 1 seldepth 1 multipv 1 " << format_score(0) << " nodes 0 nps 0 time "
-                 << elapsed_ms << " hashfull 0 pv " << move_to_uci(bm, work);
-            send_line(info.str());
-            std::ostringstream out;
-            out << "bestmove " << move_to_uci(bm, work);
-            if (gp.ponder && options.ponder_option) {
-                Position after = work;
-                after.make_move(bm);
-                std::vector<Move> opp;
-                after.generate_legal_moves(opp);
-                if (!opp.empty()) {
-                    out << " ponder " << move_to_uci(opp[0], after);
-                }
-            }
-            send_line(out.str());
-            return;
-        }
-    }
-
-    const int kMaxDepth = 64;
-    const int kSignalMaxDepth = 256;
-    int d = 1;
-    int prev_score = 0;
-    Move prev_iter_best{};
-
-    const bool signal_driven = is_infinite_search(gp, options.ponder_option);
-
-    const std::vector<Move>* restrict_ptr =
-        gp.search_moves.empty() ? nullptr : &gp.search_moves;
-
-    for (;;) {
-        if ((stop_requested || ponder_hit_requested) && d > 1) {
-            break;
-        }
-
-        int target = d;
-        if (gp.depth_cap > 0 && target > gp.depth_cap) {
-            break;
-        }
-        if (!signal_driven && target > kMaxDepth) {
-            break;
-        }
-        if (signal_driven && target > kSignalMaxDepth) {
-            break;
-        }
-
-        if (gp.movetime_ms > 0) {
-            const auto elapsed =
-                std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
-            if (elapsed >= gp.movetime_ms && d > 1) {
-                break;
-            }
-        }
-
-        std::vector<std::pair<Move, int>> multi;
-        const int mpv = std::max(1, options.multipv);
-        int ra = -INF;
-        int rb = INF;
-        if (mpv == 1 && target >= 4 && std::abs(prev_score) < 40000) {
-            const int margin = 32 + target * 4;
-            ra = prev_score - margin;
-            rb = prev_score + margin;
-        }
-        const Move* root_hint =
-            (mpv == 1 && target > 1 && prev_iter_best.data != 0) ? &prev_iter_best : nullptr;
-        auto pr = engine.root_search(work, target, restrict_ptr, mpv > 1 ? &multi : nullptr, mpv, ra, rb,
-                                      root_hint);
-        if (mpv == 1 && target >= 4 && ra > -INF + 1000 &&
-            (pr.second <= ra || pr.second >= rb)) {
-            pr = engine.root_search(work, target, restrict_ptr, nullptr, mpv, -INF, INF, root_hint);
-        }
-
-        // If this iteration was cut off (deadline or stop) mid-way, its result
-        // is partial and unreliable — keep the last completed iteration's move.
-        const bool interrupted = stop_requested.load(std::memory_order_relaxed) ||
-                                 ponder_hit_requested.load(std::memory_order_relaxed);
-        if (interrupted && target > 1) {
-            break;
-        }
-
-        prev_score = pr.second;
-        prev_iter_best = pr.first;
-        Move mv = pr.first;
-        best = mv;
-
-        const auto elapsed_ms =
-            std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
-        const int64_t nodes = engine.nodes_searched();
-        const int64_t nps = elapsed_ms > 0 ? (nodes * 1000) / elapsed_ms : nodes;
-        const int hf = engine.hashfull_permille();
-        const int sd = std::max(target, engine.seldepth_peak());
-
-        auto pv_string = [&](const Move& first) {
-            std::string s = move_to_uci(first, work);
-            Position after = work;
-            after.make_move(first);
-            const std::vector<Move> rest = engine.extract_pv(after, 31);
-            for (const Move& m : rest) {
-                s += ' ';
-                s += move_to_uci(m, after);
-                after.make_move(m);
-            }
-            return s;
-        };
-
-        if (mpv > 1 && !multi.empty()) {
-            int pv_index = 1;
-            for (const auto& entry : multi) {
-                std::ostringstream info;
-                info << "info depth " << target << " seldepth " << sd << " multipv " << pv_index++
-                     << " " << format_score(entry.second) << " nodes " << nodes << " nps " << nps << " time "
-                     << elapsed_ms << " hashfull " << hf << " pv " << pv_string(entry.first);
-                send_line(info.str());
-            }
-        } else {
-            std::ostringstream info;
-            info << "info depth " << target << " seldepth " << sd << " multipv 1 " << format_score(pr.second)
-                 << " nodes " << nodes << " nps " << nps << " time " << elapsed_ms << " hashfull " << hf << " pv "
-                 << pv_string(best);
-            send_line(info.str());
-        }
-
-        if (gp.mate_limit > 0) {
-            if (std::abs(pr.second) >= 45000) {
-                break;
-            }
-            if (target >= gp.mate_limit * 4) {
-                break;
-            }
-        }
-
-        if (gp.depth_cap > 0 && target >= gp.depth_cap && !gp.infinite && !signal_driven) {
-            break;
-        }
-        if (gp.movetime_ms > 0) {
-            const auto elapsed =
-                std::chrono::duration_cast<std::chrono::milliseconds>(clock::now() - t0).count();
-            if (elapsed >= gp.movetime_ms) {
-                break;
-            }
-        }
-        if (!signal_driven && gp.depth_cap == 0 && gp.movetime_ms == 0 && gp.nodes_limit == 0 &&
-            gp.mate_limit == 0) {
-            break;
-        }
-        if (gp.nodes_limit > 0 && nodes >= gp.nodes_limit) {
-            break;
-        }
-
-        if (signal_driven) {
-            if (stop_requested || ponder_hit_requested) {
-                break;
-            }
-        }
-
-        ++d;
-    }
-
-    std::ostringstream bm;
-    bm << "bestmove " << move_to_uci(best, work);
-    if (gp.ponder && options.ponder_option) {
-        Position after = work;
-        after.make_move(best);
-        std::vector<Move> opp;
-        after.generate_legal_moves(opp);
-        if (!opp.empty()) {
-            const Move pd = opp[0];
-            bm << " ponder " << move_to_uci(pd, after);
-        }
-    }
-    send_line(bm.str());
+    worker = std::thread([this, snap, gp]() mutable {
+        search_engine.go(std::move(snap), gp, stop_requested, ponder_hit_requested,
+                         [this](const std::string& ln) { send_line(ln); });
+    });
 }
