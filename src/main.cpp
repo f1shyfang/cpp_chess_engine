@@ -1,10 +1,9 @@
-#include "engine.h"
+#include "bitboard.h"
 #include "uci.h"
 
 int main() {
-    Engine engine;
-    engine.init();
-    
+    Bitboards::init();
+
     UCI uci;
     uci.run();
     

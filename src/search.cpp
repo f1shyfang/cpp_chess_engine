@@ -411,11 +411,6 @@ int Search::search(Position& pos, int depth) {
     return negamax(pos, depth, -INF, INF, 0, true, true);
 }
 
-Move Search::search_best_move(Position& pos, int depth) {
-    reset_stats();
-    return find_best_move(pos, depth);
-}
-
 uint64_t Search::get_hash(const Position& pos) const {
     return pos.zobrist_key();
 }
@@ -1039,10 +1034,6 @@ std::pair<Move, int> Search::root_search(Position& pos, int depth, const std::ve
     }
 
     return ranked[0];
-}
-
-Move Search::find_best_move(Position& pos, int depth) {
-    return root_search(pos, depth).first;
 }
 
 void Search::clear_tt() {

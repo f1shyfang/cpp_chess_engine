@@ -34,13 +34,11 @@ endif()
 add_executable(chess_engine
     src/main.cpp
     src/bitboard.cpp
-    src/move.cpp
     src/position.cpp
     src/evaluation.cpp
     src/search.cpp
     src/book.cpp
     src/uci.cpp
-    src/engine.cpp
 )
 
 target_include_directories(chess_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -50,11 +48,9 @@ target_link_libraries(chess_engine PRIVATE Threads::Threads)
 add_executable(perft_test
     tests/perft.cpp
     src/bitboard.cpp
-    src/move.cpp
     src/position.cpp
     src/evaluation.cpp
     src/search.cpp
-    src/engine.cpp
 )
 
 target_include_directories(perft_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -64,11 +60,9 @@ target_link_libraries(perft_test PRIVATE Threads::Threads)
 add_executable(benchmark
     tests/benchmark.cpp
     src/bitboard.cpp
-    src/move.cpp
     src/position.cpp
     src/evaluation.cpp
     src/search.cpp
-    src/engine.cpp
 )
 
 target_include_directories(benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
@@ -78,11 +72,9 @@ target_link_libraries(benchmark PRIVATE Threads::Threads)
 add_executable(tactics
     tests/tactics.cpp
     src/bitboard.cpp
-    src/move.cpp
     src/position.cpp
     src/evaluation.cpp
     src/search.cpp
-    src/engine.cpp
 )
 
 target_include_directories(tactics PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
