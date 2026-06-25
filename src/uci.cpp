@@ -1,9 +1,6 @@
 #include "uci.h"
 #include "time_manager.h"
 #include "uci_options.h"
-#include <algorithm>
-#include <chrono>
-#include <climits>
 #include <cctype>
 #include <cstring>
 #include <iostream>

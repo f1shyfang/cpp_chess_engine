@@ -15,9 +15,9 @@ public:
 
 private:
     Position pos;
+    UciOptions options;
     SearchEngine search_engine;
     bool debug_mode = false;
-    UciOptions options;
 
     std::atomic<bool> stop_requested{false};
     std::atomic<bool> ponder_hit_requested{false};
