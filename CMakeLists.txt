@@ -49,3 +49,6 @@ target_link_libraries(benchmark PRIVATE chess_core)
 
 add_executable(tactics tests/tactics.cpp)
 target_link_libraries(tactics PRIVATE chess_core)
+
+add_executable(makemove tests/makemove.cpp)
+target_link_libraries(makemove PRIVATE chess_core)
