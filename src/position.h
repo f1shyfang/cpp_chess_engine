@@ -111,12 +111,17 @@ private:
     void place_piece(PieceType pt, Square s, Color c);
     void remove_piece(Square s);
     bool is_square_attacked(Square s, Color attacking_color) const;
+    bool is_square_attacked_on(Square s, Color attacking_color,
+                               const Bitboard (&pc)[6],
+                               const Bitboard (&col)[2]) const;
+    bool is_in_check_on(Color c,
+                        const Bitboard (&pc)[6],
+                        const Bitboard (&col)[2]) const;
 
     void gen_pawn_moves(std::vector<Move>& moves, Bitboard my, Bitboard enemy) const;
     void gen_castling_moves(std::vector<Move>& moves) const;
 
-    // Lightweight legality test: applies only the piece relocation (no zobrist,
-    // clock, rights or history bookkeeping), checks king safety, then restores.
-    // Mutates and restores *this; intended to run on a scratch copy.
-    bool move_is_legal(const Move& move);
+    // Lightweight legality test: operates on local bitboard copies so no
+    // member mutation occurs; fully const.
+    bool move_is_legal(const Move& move) const;
 };

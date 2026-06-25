@@ -444,39 +444,70 @@ void Position::generate_pseudo_legal_moves(std::vector<Move>& moves) const {
     gen_castling_moves(moves);
 }
 
-bool Position::move_is_legal(const Move& move) {
+bool Position::is_square_attacked_on(Square s, Color attacking_color,
+                                      const Bitboard (&pc)[6],
+                                      const Bitboard (&col)[2]) const {
+    const Bitboard occ = col[WHITE] | col[BLACK];
+    const Bitboard by = col[attacking_color];
+
+    if (Bitboards::pawn_attacks(s, static_cast<Color>(1 - attacking_color)) &
+        pc[PAWN] & by)
+        return true;
+    if (Bitboards::knight_attacks(s) & pc[KNIGHT] & by) return true;
+    if (Bitboards::bishop_attacks(s, occ) & (pc[BISHOP] | pc[QUEEN]) & by)
+        return true;
+    if (Bitboards::rook_attacks(s, occ) & (pc[ROOK] | pc[QUEEN]) & by)
+        return true;
+    if (Bitboards::king_attacks(s) & pc[KING] & by) return true;
+    return false;
+}
+
+bool Position::is_in_check_on(Color c,
+                               const Bitboard (&pc)[6],
+                               const Bitboard (&col)[2]) const {
+    const Bitboard kings = pc[KING] & col[c];
+    if (!kings) return false;
+    const Square king_sq = static_cast<Square>(Bitboards::lsb(kings));
+    return is_square_attacked_on(king_sq, static_cast<Color>(1 - c), pc, col);
+}
+
+bool Position::move_is_legal(const Move& move) const {
     // Castling moves are fully validated during generation (king not in check,
     // and the king's path squares are unattacked), so they are always legal.
     if (move.is_castle()) return true;
 
-    Bitboard saved_pieces[6];
-    Bitboard saved_colors[2];
-    for (int i = 0; i < 6; i++) saved_pieces[i] = piece_bb[i];
-    for (int i = 0; i < 2; i++) saved_colors[i] = color_bb[i];
+    Bitboard lpc[6];
+    Bitboard lcol[2];
+    for (int i = 0; i < 6; i++) lpc[i] = piece_bb[i];
+    for (int i = 0; i < 2; i++) lcol[i] = color_bb[i];
 
     const Color us = stm;
     const Square from = move.from();
     const Square to = move.to();
 
-    remove_piece(from);
+    // Remove the moving piece from its origin square.
+    const Bitboard from_clr = ~Bitboards::square_bb(from);
+    for (int i = 0; i < 6; i++) lpc[i] &= from_clr;
+    for (int i = 0; i < 2; i++) lcol[i] &= from_clr;
+
     if (move.is_en_passant()) {
         const Square cap_sq =
             (us == WHITE) ? static_cast<Square>(to - 8) : static_cast<Square>(to + 8);
-        remove_piece(cap_sq);
+        const Bitboard cap_clr = ~Bitboards::square_bb(cap_sq);
+        for (int i = 0; i < 6; i++) lpc[i] &= cap_clr;
+        for (int i = 0; i < 2; i++) lcol[i] &= cap_clr;
     } else if (move.is_capture()) {
-        remove_piece(to);
-    }
-    if (move.is_promotion()) {
-        place_piece(move.promotion(), to, us);
-    } else {
-        place_piece(move.piece(), to, us);
+        const Bitboard to_clr = ~Bitboards::square_bb(to);
+        for (int i = 0; i < 6; i++) lpc[i] &= to_clr;
+        for (int i = 0; i < 2; i++) lcol[i] &= to_clr;
     }
 
-    const bool legal = !is_in_check(us);
+    // Place the arriving piece (promotion or same piece type) at the destination.
+    const PieceType arrive = move.is_promotion() ? move.promotion() : move.piece();
+    lpc[arrive] |= Bitboards::square_bb(to);
+    lcol[us] |= Bitboards::square_bb(to);
 
-    for (int i = 0; i < 6; i++) piece_bb[i] = saved_pieces[i];
-    for (int i = 0; i < 2; i++) color_bb[i] = saved_colors[i];
-    return legal;
+    return !is_in_check_on(us, lpc, lcol);
 }
 
 void Position::generate_legal_moves(std::vector<Move>& moves) const {
@@ -484,12 +515,8 @@ void Position::generate_legal_moves(std::vector<Move>& moves) const {
     pseudo_legal.reserve(64);
     generate_pseudo_legal_moves(pseudo_legal);
 
-    // move_is_legal mutates and then exactly restores the bitboards, so the
-    // observable state of *this is unchanged; const_cast avoids copying the
-    // position (and its history vectors) on this hot path.
-    Position* self = const_cast<Position*>(this);
     for (const auto& move : pseudo_legal) {
-        if (self->move_is_legal(move)) {
+        if (move_is_legal(move)) {
             moves.push_back(move);
         }
     }
