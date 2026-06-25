@@ -1,4 +1,6 @@
 #include "uci.h"
+#include "time_manager.h"
+#include "uci_options.h"
 #include <algorithm>
 #include <chrono>
 #include <climits>
@@ -204,32 +206,6 @@ std::string format_score(int score) {
     return "score cp " + std::to_string(cp);
 }
 
-int allocate_time_ms(int wtime, int btime, int winc, int binc, int movestogo, Color stm,
-                     int overhead) {
-    const int time = stm == WHITE ? wtime : btime;
-    const int inc = stm == WHITE ? winc : binc;
-    if (time <= 0) {
-        return 0;
-    }
-    // Estimate moves remaining; use the supplied movestogo or a sudden-death
-    // heuristic.
-    const int mtg = movestogo > 0 ? movestogo : 30;
-    int64_t budget = static_cast<int64_t>(time) / mtg + static_cast<int64_t>(inc) * 3 / 4;
-    // Never commit more than ~80% of the remaining clock to one move.
-    const int64_t cap = static_cast<int64_t>(time) * 4 / 5;
-    if (budget > cap) {
-        budget = cap;
-    }
-    budget -= overhead;
-    if (budget < 1) {
-        budget = 1;
-    }
-    if (budget > INT_MAX) {
-        budget = INT_MAX;
-    }
-    return static_cast<int>(budget);
-}
-
 }  // namespace
 
 void UCI::send_line(const std::string& line) {
@@ -296,19 +272,7 @@ void UCI::run() {
 void UCI::handle_uci() {
     send_line("id name Chess Solver 2.0");
     send_line("id author Chess Solver Project");
-    send_line("option name Hash type spin default 16 min 1 max 33554432");
-    send_line("option name Threads type spin default 1 min 1 max 512");
-    send_line("option name MultiPV type spin default 1 min 1 max 500");
-    send_line("option name Ponder type check default true");
-    send_line("option name UCI_AnalyseMode type check default false");
-    send_line("option name UCI_Chess960 type check default false");
-    send_line("option name Move Overhead type spin default 30 min 0 max 5000");
-    send_line("option name Clear Hash type button");
-    send_line("option name OwnBook type check default true");
-    send_line("option name Book File type string default");
-    send_line("option name FutilityMargin type spin default 100 min 50 max 200");
-    send_line("option name FutilityHistory type spin default 2800 min 0 max 20000");
-    send_line("option name QSSeePruneDepth type spin default 3 min 2 max 6");
+    options.print_options([this](const std::string& line) { send_line(line); });
     send_line("uciok");
 }
 
@@ -339,49 +303,40 @@ void UCI::handle_setoption(const std::string& line) {
     std::string name = trim(vpos == std::string::npos ? line.substr(name_start) : line.substr(name_start, vpos - name_start));
     std::string value = vpos == std::string::npos ? std::string() : trim(line.substr(vpos + 7));
 
-    try {
-        if (name == "Hash") {
-            engine.resize_hash_mb(std::stoi(value));
-        } else if (name == "Threads") {
-            engine.set_threads(std::stoi(value));
-        } else if (name == "MultiPV") {
-            int m = std::stoi(value);
-            if (m < 1) {
-                m = 1;
-            }
-            if (m > 500) {
-                m = 500;
-            }
-            multipv = m;
-        } else if (name == "Ponder") {
-            ponder_option = (value == "true");
-        } else if (name == "UCI_AnalyseMode") {
-            analyse_mode = (value == "true");
-        } else if (name == "UCI_Chess960") {
-            chess960 = (value == "true");
-            pos.set_chess960(chess960);
-        } else if (name == "Move Overhead") {
-            int mo = std::stoi(value);
-            if (mo < 0) mo = 0;
-            if (mo > 5000) mo = 5000;
-            move_overhead = mo;
-        } else if (name == "Clear Hash") {
+    const OptionEffect effect = options.apply(name, value);
+    switch (effect) {
+        case OptionEffect::Hash:
+            engine.resize_hash_mb(options.hash);
+            break;
+        case OptionEffect::Threads:
+            engine.set_threads(options.threads);
+            break;
+        case OptionEffect::ClearHash:
             engine.clear_tt();
-        } else if (name == "OwnBook") {
-            own_book = (value == "true");
-        } else if (name == "Book File") {
-            book.set_path(value);
-        } else if (name == "FutilityMargin") {
-            engine.set_futility_margin_pct(std::stoi(value));
-        } else if (name == "FutilityHistory") {
-            engine.set_futility_history_exempt(std::stoi(value));
-        } else if (name == "QSSeePruneDepth") {
-            engine.set_qs_see_prune_min_depth(std::stoi(value));
-        } else {
+            break;
+        case OptionEffect::Chess960:
+            pos.set_chess960(options.chess960);
+            break;
+        case OptionEffect::Book:
+            book.set_path(options.book_file);
+            break;
+        case OptionEffect::FutilityMargin:
+            engine.set_futility_margin_pct(options.futility_margin);
+            break;
+        case OptionEffect::FutilityHistory:
+            engine.set_futility_history_exempt(options.futility_history);
+            break;
+        case OptionEffect::QsSeePruneDepth:
+            engine.set_qs_see_prune_min_depth(options.qs_see_prune_depth);
+            break;
+        case OptionEffect::UnknownOption:
             send_info_string("Unknown option: " + name);
-        }
-    } catch (...) {
-        send_info_string("Bad setoption value for: " + name);
+            break;
+        case OptionEffect::BadValue:
+            send_info_string("Bad setoption value for: " + name);
+            break;
+        case OptionEffect::None:
+            break;
     }
 }
 
@@ -501,7 +456,7 @@ void UCI::handle_go(const std::string& line) {
         }
     }
 
-    if (gp.ponder && ponder_option) {
+    if (gp.ponder && options.ponder_option) {
         if (!gp.infinite && gp.movetime_ms == 0 && gp.depth_cap == 0 && gp.nodes_limit == 0 &&
             gp.mate_limit == 0 && gp.wtime == 0 && gp.btime == 0) {
             gp.infinite = true;
@@ -511,7 +466,7 @@ void UCI::handle_go(const std::string& line) {
     if (!gp.infinite && gp.movetime_ms == 0 && gp.depth_cap == 0 && gp.nodes_limit == 0 &&
         gp.mate_limit == 0 && (gp.wtime > 0 || gp.btime > 0)) {
         gp.movetime_ms = allocate_time_ms(gp.wtime, gp.btime, gp.winc, gp.binc, gp.movestogo,
-                                          pos.side_to_move(), move_overhead);
+                                          pos.side_to_move(), options.move_overhead);
     }
 
     if (!gp.infinite && gp.movetime_ms == 0 && gp.depth_cap == 0 && gp.nodes_limit == 0 && gp.mate_limit == 0 &&
@@ -551,8 +506,8 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
     Move best = roots[0];
     engine.reset_stats();
 
-    book.set_enabled(own_book);
-    if (own_book && multipv == 1 && gp.search_moves.empty()) {
+    book.set_enabled(options.own_book);
+    if (options.own_book && options.multipv == 1 && gp.search_moves.empty()) {
         Move bm;
         if (book.probe(work, bm)) {
             const auto elapsed_ms =
@@ -563,7 +518,7 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
             send_line(info.str());
             std::ostringstream out;
             out << "bestmove " << move_to_uci(bm, work);
-            if (gp.ponder && ponder_option) {
+            if (gp.ponder && options.ponder_option) {
                 Position after = work;
                 after.make_move(bm);
                 std::vector<Move> opp;
@@ -584,7 +539,7 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
     Move prev_iter_best{};
 
     const bool signal_driven =
-        gp.infinite || (gp.ponder && ponder_option && gp.movetime_ms == 0 && gp.depth_cap == 0 &&
+        gp.infinite || (gp.ponder && options.ponder_option && gp.movetime_ms == 0 && gp.depth_cap == 0 &&
                         gp.nodes_limit == 0 && gp.mate_limit == 0 && !gp.infinite);
 
     const std::vector<Move>* restrict_ptr =
@@ -615,7 +570,7 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
         }
 
         std::vector<std::pair<Move, int>> multi;
-        const int mpv = std::max(1, multipv);
+        const int mpv = std::max(1, options.multipv);
         int ra = -INF;
         int rb = INF;
         if (mpv == 1 && target >= 4 && std::abs(prev_score) < 40000) {
@@ -720,7 +675,7 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
 
     std::ostringstream bm;
     bm << "bestmove " << move_to_uci(best, work);
-    if (gp.ponder && ponder_option) {
+    if (gp.ponder && options.ponder_option) {
         Position after = work;
         after.make_move(best);
         std::vector<Move> opp;
