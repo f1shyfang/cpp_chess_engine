@@ -211,21 +211,17 @@ static bool run_chess960_section() {
     pos.set_chess960(true);
     pos.set_fen(c960_fen);
 
-    const std::string orig_fen = pos.get_fen();
-    const uint64_t orig_key = pos.zobrist_key();
-
     std::vector<Move> moves;
     pos.generate_legal_moves(moves);
 
-    Move castle_move;
+    std::vector<Move> castle_moves;
     for (const auto& m : moves) {
         if (m.is_castle()) {
-            castle_move = m;
-            break;
+            castle_moves.push_back(m);
         }
     }
 
-    if (castle_move.is_null()) {
+    if (castle_moves.empty()) {
         std::cout << "  No castling move found in position: " << c960_fen
                   << "  [FAIL]\n\n";
         return false;
@@ -233,31 +229,51 @@ static bool run_chess960_section() {
 
     std::cout << "  FEN: " << c960_fen << "\n";
     std::cout << "  Chess960 mode: on\n";
-    std::cout << "  Castle move: " << move_str(castle_move) << "\n";
+    std::cout << "  Castle moves to test: " << castle_moves.size() << "\n";
 
-    // Make the castling move.
-    pos.make_move(castle_move);
-    const std::string after_fen = pos.get_fen();
-    const uint64_t after_key = pos.zobrist_key();
+    bool all_ok = true;
+    for (const auto& castle_move : castle_moves) {
+        pos.set_fen(c960_fen);
+        const std::string orig_fen = pos.get_fen();
+        const uint64_t orig_key = pos.zobrist_key();
 
-    // Unmake.
-    pos.unmake_move(castle_move);
-    const std::string restored_fen = pos.get_fen();
-    const uint64_t restored_key = pos.zobrist_key();
+        std::cout << "  Castle move: " << move_str(castle_move) << "\n";
 
-    const bool changed = (after_fen != orig_fen);
-    const bool fen_ok = (restored_fen == orig_fen);
-    const bool key_ok = (restored_key == orig_key);
-    const bool ok = changed && fen_ok && key_ok;
+        pos.make_move(castle_move);
+        const std::string after_fen = pos.get_fen();
 
-    std::cout << "  After make:   " << after_fen << "\n";
-    std::cout << "  Restored:     " << restored_fen << "\n";
-    std::cout << "  Position changed after make: " << (changed ? "yes" : "NO -- [FAIL]") << "\n";
-    std::cout << "  FEN restored:     " << (fen_ok ? "yes" : "NO -- [FAIL]") << "\n";
-    std::cout << "  Zobrist restored: " << (key_ok ? "yes" : "NO -- [FAIL]") << "\n";
-    std::cout << "  Result: " << (ok ? "[PASS]" : "[FAIL]") << "\n\n";
+        pos.unmake_move(castle_move);
+        const std::string restored_fen = pos.get_fen();
+        const uint64_t restored_key = pos.zobrist_key();
 
-    return ok;
+        const bool changed = (after_fen != orig_fen);
+        const bool fen_ok = (restored_fen == orig_fen);
+        const bool key_ok = (restored_key == orig_key);
+        const bool ok = changed && fen_ok && key_ok;
+        all_ok = all_ok && ok;
+
+        std::cout << "  After make:   " << after_fen << "\n";
+        std::cout << "  Restored:     " << restored_fen << "\n";
+        std::cout << "  Position changed after make: " << (changed ? "yes" : "NO -- [FAIL]") << "\n";
+        std::cout << "  FEN restored:     " << (fen_ok ? "yes" : "NO -- [FAIL]") << "\n";
+        std::cout << "  Zobrist restored: " << (key_ok ? "yes" : "NO -- [FAIL]") << "\n";
+        if (!ok) {
+            if (!fen_ok) {
+                std::cout << "    expected FEN: " << orig_fen << "\n";
+                std::cout << "    actual FEN:   " << restored_fen << "\n";
+            }
+            if (!key_ok) {
+                std::cout << "    expected key: " << orig_key << "\n";
+                std::cout << "    actual key:   " << restored_key << "\n";
+            }
+        } else {
+            std::cout << "  ok\n";
+        }
+    }
+
+    std::cout << "  Result: " << (all_ok ? "[PASS]" : "[FAIL]") << "\n\n";
+
+    return all_ok;
 }
 
 // ---------------------------------------------------------------------------
