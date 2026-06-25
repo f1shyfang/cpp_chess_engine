@@ -538,9 +538,7 @@ void UCI::run_search_worker(Position work, UciGoParams gp) {
     int prev_score = 0;
     Move prev_iter_best{};
 
-    const bool signal_driven =
-        gp.infinite || (gp.ponder && options.ponder_option && gp.movetime_ms == 0 && gp.depth_cap == 0 &&
-                        gp.nodes_limit == 0 && gp.mate_limit == 0 && !gp.infinite);
+    const bool signal_driven = is_infinite_search(gp, options.ponder_option);
 
     const std::vector<Move>* restrict_ptr =
         gp.search_moves.empty() ? nullptr : &gp.search_moves;
