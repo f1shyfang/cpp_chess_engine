@@ -30,60 +30,25 @@ if(CMAKE_CXX_COMPILER MATCHES "x86_64-w64-mingw32.*")
     set(CMAKE_EXE_LINKER_FLAGS_RELEASE "${CMAKE_EXE_LINKER_FLAGS_RELEASE} -static-libgcc -static-libstdc++")
 endif()
 
-# Main engine executable
-add_executable(chess_engine
-    src/main.cpp
-    src/bitboard.cpp
-    src/move.cpp
-    src/position.cpp
-    src/evaluation.cpp
-    src/search.cpp
-    src/book.cpp
-    src/uci.cpp
-    src/engine.cpp
-)
+add_library(chess_core STATIC
+    src/bitboard.cpp src/position.cpp src/evaluation.cpp
+    src/search.cpp src/book.cpp
+    src/time_manager.cpp src/uci_options.cpp
+    src/search_engine.cpp src/uci.cpp)
+target_include_directories(chess_core PUBLIC src)
+target_link_libraries(chess_core PUBLIC Threads::Threads)
 
-target_include_directories(chess_engine PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(chess_engine PRIVATE Threads::Threads)
+add_executable(chess_engine src/main.cpp)
+target_link_libraries(chess_engine PRIVATE chess_core)
 
-# Perft test executable
-add_executable(perft_test
-    tests/perft.cpp
-    src/bitboard.cpp
-    src/move.cpp
-    src/position.cpp
-    src/evaluation.cpp
-    src/search.cpp
-    src/engine.cpp
-)
+add_executable(perft_test tests/perft.cpp)
+target_link_libraries(perft_test PRIVATE chess_core)
 
-target_include_directories(perft_test PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(perft_test PRIVATE Threads::Threads)
+add_executable(benchmark tests/benchmark.cpp)
+target_link_libraries(benchmark PRIVATE chess_core)
 
-# Benchmark executable
-add_executable(benchmark
-    tests/benchmark.cpp
-    src/bitboard.cpp
-    src/move.cpp
-    src/position.cpp
-    src/evaluation.cpp
-    src/search.cpp
-    src/engine.cpp
-)
+add_executable(tactics tests/tactics.cpp)
+target_link_libraries(tactics PRIVATE chess_core)
 
-target_include_directories(benchmark PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(benchmark PRIVATE Threads::Threads)
-
-# Tactics / strength regression harness
-add_executable(tactics
-    tests/tactics.cpp
-    src/bitboard.cpp
-    src/move.cpp
-    src/position.cpp
-    src/evaluation.cpp
-    src/search.cpp
-    src/engine.cpp
-)
-
-target_include_directories(tactics PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/src)
-target_link_libraries(tactics PRIVATE Threads::Threads)
+add_executable(makemove tests/makemove.cpp)
+target_link_libraries(makemove PRIVATE chess_core)

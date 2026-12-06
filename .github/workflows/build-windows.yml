@@ -38,7 +38,7 @@ jobs:
       run: |
         mkdir chess_engine_windows
         copy build\Release\chess_engine.exe chess_engine_windows\chess_engine.exe
-        copy WINDOWS_INTEGRATION_SUMMARY.md chess_engine_windows\README.md
+        copy README.md chess_engine_windows\README.md
         copy UCI_COMPATIBILITY.md chess_engine_windows\UCI_COMPATIBILITY.md
     
     - name: Upload Artifact
@@ -84,7 +84,7 @@ jobs:
       run: |
         mkdir chess_engine_linux
         cp build/chess_engine chess_engine_linux/chess_engine
-        cp WINDOWS_INTEGRATION_SUMMARY.md chess_engine_linux/README.md
+        cp README.md chess_engine_linux/README.md
         cp UCI_COMPATIBILITY.md chess_engine_linux/UCI_COMPATIBILITY.md
         chmod +x chess_engine_linux/chess_engine
     

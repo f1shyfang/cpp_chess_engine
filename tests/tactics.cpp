@@ -1,4 +1,4 @@
-#include "../src/engine.h"
+#include "../src/position.h"
 #include "../src/search.h"
 #include "../src/evaluation.h"
 #include <chrono>

@@ -229,18 +229,32 @@ Protocol: UCI
 
 ## Engine Options
 
-Current implementation supports basic UCI options:
+All options are reported via `uci` and may be set with `setoption name <name> value <value>`.
 
-```
-setoption name Depth value 20
-setoption name MoveTime value 5000
-```
+| Option | Type | Default | Notes |
+|--------|------|---------|-------|
+| Hash | spin | 16 | Hash table size in MB |
+| Threads | spin | 1 | Search threads (Lazy-SMP) |
+| MultiPV | spin | 1 | Number of PV lines to report |
+| Ponder | check | true | Enable pondering |
+| UCI_AnalyseMode | check | false | Analysis mode flag |
+| UCI_Chess960 | check | false | Enable Chess960 castling rules |
+| Move Overhead | spin | 30 | Buffer subtracted from time budget (ms) |
+| Clear Hash | button | — | Clear transposition table |
+| OwnBook | check | true | Use Polyglot opening book |
+| Book File | string | — | Path to Polyglot book file |
+| FutilityMargin | spin | 100 | Futility pruning margin (cp) |
+| FutilityHistory | spin | 2800 | History threshold for futility |
+| QSSeePruneDepth | spin | 3 | SEE pruning depth in quiescence |
 
-Future versions will support:
-- Hash size
-- Threads
-- Ponder mode
-- SyzygyPath (endgame tablebases)
+Syzygy tablebases are not yet supported.
+
+Example:
+```
+setoption name Hash value 64
+setoption name Threads value 4
+setoption name Move Overhead value 50
+```
 
 ## Cross-Platform Usage Examples
 
@@ -349,14 +363,12 @@ for engine in engines:
 ## Performance Characteristics
 
 ### Throughput
-- **Single core**: 33.9k+ nodes/second
-- **Typical analysis**: ~50ms (depth 10)
-- **Deep analysis**: ~5s (depth 20)
+- **Single core**: tactics suite total 6,224,343 nodes (deterministic); wall-clock ms and nps vary by machine
+- **Sample depths**: depth-6 back-rank mate ~5ms; depth-8 complex position ~900ms / 846k nodes; depth-8 startpos ~157ms / 198k nodes
 
 ### Memory Usage
-- **Base**: ~5MB
-- **With max hash**: ~64MB
-- **Under load**: ~10-20MB typical
+- **Hash table**: configurable via the Hash option, default 16MB
+- **Under load**: binary + hash table; no other large allocations
 
 ### Compatibility
 - **UCI Versions**: 1.0+
@@ -386,22 +398,29 @@ strace -e write chess_engine
 $ chess_engine
 uci
 id name Chess Engine
-id author Copilot
-option name Depth type spin default 20 min 1 max 64
+id author Chess Solver Project
+option name Hash type spin default 16 min 1 max 33554432
+option name Threads type spin default 1 min 1 max 512
+option name MultiPV type spin default 1 min 1 max 500
+option name Ponder type check default true
+...
 uciok
 
-setoption name Depth value 15
+setoption name Hash value 64
+setoption name Threads value 2
 isready
 readyok
 
 position startpos
-go depth 10
-info depth 1 score cp 20 nodes 100 time 1
-info depth 2 score cp 25 nodes 500 time 2
+go depth 8
+info depth 1 score cp 22 nodes 21 nps 21000 time 1 pv e2e4
+...
 bestmove e2e4
 
 quit
 ```
+
+Note: search depth is controlled via `go depth <d>`, not via a UCI option. There is no `Depth` option.
 
 ## Troubleshooting UCI Integration
 

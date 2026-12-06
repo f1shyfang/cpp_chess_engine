@@ -33,7 +33,6 @@ public:
     Search();
 
     int search(Position& pos, int depth);
-    Move search_best_move(Position& pos, int depth);
     std::pair<Move, int> root_search(Position& pos, int depth);
     std::pair<Move, int> root_search(Position& pos, int depth, const std::vector<Move>* restrict_moves,
                                      std::vector<std::pair<Move, int>>* multipv_out, int multipv_count,
@@ -133,6 +132,4 @@ private:
                      const Move* counter) const;
 
     bool qs_prune_capture_see(const Position& pos, const Move& m, int qs_depth) const;
-
-    Move find_best_move(Position& pos, int depth);
 };

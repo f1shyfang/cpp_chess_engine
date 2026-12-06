@@ -15,6 +15,18 @@ enum CastlingRight : uint8_t {
 
 class Position {
 public:
+    // Reversible-move snapshot returned by make_move() and consumed by
+    // unmake_move().  Contains only the fields that cannot be reconstructed
+    // from the Move alone; the bitboards are NOT snapshotted.
+    struct State {
+        Square ep_square;
+        uint8_t castling_rights;
+        int halfmove_clock;
+        PieceType captured;      // NO_PIECE if no capture
+        Square captured_square;  // ep: pawn square (to±8); else: to
+        uint64_t zkey;
+    };
+
     Position();
 
     // FEN parsing and setup
@@ -27,9 +39,10 @@ public:
     void generate_pseudo_legal_moves(std::vector<Move>& moves) const;
     void generate_legal_moves(std::vector<Move>& moves) const;
 
-    // Make/unmake moves
-    void make_move(const Move& move);
-    void unmake_move(const Move& move);
+    // Make/unmake moves.  make_move returns a State that unmake_move uses to
+    // restore the position incrementally (no bitboard snapshots).
+    State make_move(const Move& move);
+    void unmake_move(const Move& move, const State& st);
 
     // State queries
     bool is_check() const;
@@ -96,27 +109,20 @@ private:
     // Zobrist keys of positions reached, used for repetition detection.
     std::vector<uint64_t> rep_history;
 
-    // Full snapshot history for unmake_move (correctness over micro-speed).
-    struct State {
-        Bitboard piece_bb[6];
-        Bitboard color_bb[2];
-        Square en_passant_square;
-        uint8_t castling_rights;
-        int halfmove_clock;
-        int fullmove_number;
-        uint64_t key;
-    };
-    std::vector<State> history;
-
     void place_piece(PieceType pt, Square s, Color c);
     void remove_piece(Square s);
     bool is_square_attacked(Square s, Color attacking_color) const;
+    bool is_square_attacked_on(Square s, Color attacking_color,
+                               const Bitboard (&pc)[6],
+                               const Bitboard (&col)[2]) const;
+    bool is_in_check_on(Color c,
+                        const Bitboard (&pc)[6],
+                        const Bitboard (&col)[2]) const;
 
     void gen_pawn_moves(std::vector<Move>& moves, Bitboard my, Bitboard enemy) const;
     void gen_castling_moves(std::vector<Move>& moves) const;
 
-    // Lightweight legality test: applies only the piece relocation (no zobrist,
-    // clock, rights or history bookkeeping), checks king safety, then restores.
-    // Mutates and restores *this; intended to run on a scratch copy.
-    bool move_is_legal(const Move& move);
+    // Lightweight legality test: operates on local bitboard copies so no
+    // member mutation occurs; fully const.
+    bool move_is_legal(const Move& move) const;
 };
